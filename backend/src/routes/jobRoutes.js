@@ -20,6 +20,7 @@ const listJobsQuerySchema = z.object({
   company: z.string().optional(),
   location: z.string().optional(),
   salary: z.string().optional(),
+  minSalary: z.coerce.number().nonnegative().optional(),
   jobType: z.enum(JobModel.JOB_TYPES).optional(),
   status: z.enum(JobModel.JOB_STATUSES).optional(),
   employerId: z.coerce.number().int().positive().optional(),

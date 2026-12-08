@@ -466,6 +466,12 @@ describe('OneHash Database Schema & REST API', () => {
     assert.equal(byKeyword.body.data.length, 1);
     assert.equal(byKeyword.body.data[0].jobTitle, 'Senior Node.js Engineer');
 
+    // Numeric minSalary filter (slider)
+    const highSalary = await request(app).get('/api/v1/jobs?minSalary=150000');
+    assert.equal(highSalary.status, 200);
+    assert.equal(highSalary.body.data.length, 1);
+    assert.equal(highSalary.body.data[0].jobTitle, 'Staff API Architect');
+
     // Verify SQLite uses idx_jobs_status_created_at for status + latest sort
     const db = getDb();
     const plan = db

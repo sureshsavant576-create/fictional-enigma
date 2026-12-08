@@ -12,6 +12,7 @@ const jobService = {
       company: query.company,
       location: query.location,
       salary: query.salary,
+      minSalary: query.minSalary,
       jobType: query.jobType,
       status: query.status,
       employerId: query.employerId ? Number(query.employerId) : undefined,

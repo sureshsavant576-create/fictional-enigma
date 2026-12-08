@@ -12,6 +12,17 @@ function parseSkills(raw) {
   }
 }
 
+function extractMaxSalary(salaryRange) {
+  if (!salaryRange) return null;
+  const matches = [...String(salaryRange).matchAll(/(\d[\d,]*)\s*(k)?/gi)];
+  if (matches.length === 0) return null;
+  const values = matches.map((m) => {
+    const num = Number(m[1].replace(/,/g, ''));
+    return m[2] ? num * 1000 : num < 1000 ? num * 1000 : num;
+  });
+  return Math.max(...values);
+}
+
 function mapJob(row) {
   if (!row) return null;
   return {
@@ -91,6 +102,7 @@ const JobModel = {
     company,
     location,
     salary,
+    minSalary,
     jobType,
     status,
     employerId,
@@ -173,6 +185,33 @@ const JobModel = {
       sort === 'oldest'
         ? 'ORDER BY j.created_at ASC, j.job_id ASC'
         : 'ORDER BY j.created_at DESC, j.job_id DESC';
+
+    if (minSalary !== undefined && minSalary !== null && Number(minSalary) > 0) {
+      const threshold = Number(minSalary);
+      const allRows = db
+        .prepare(`
+          SELECT
+            j.*,
+            ep.company_name,
+            ep.location AS company_location,
+            (SELECT COUNT(*) FROM applications a WHERE a.job_id = j.job_id) AS application_count
+          FROM jobs j
+          LEFT JOIN employer_profiles ep ON ep.user_id = j.employer_id
+          ${whereClause}
+          ${orderBy}
+        `)
+        .all(...params);
+
+      const filtered = allRows.filter((row) => {
+        const maxSal = extractMaxSalary(row.salary_range);
+        return maxSal !== null && maxSal >= threshold;
+      });
+
+      return {
+        items: filtered.slice(offset, offset + limit).map(mapJob),
+        total: filtered.length,
+      };
+    }
 
     const rows = db
       .prepare(`

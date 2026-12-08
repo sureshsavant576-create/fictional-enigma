@@ -24,7 +24,7 @@ export default function App() {
 
   const [jobs, setJobs] = useState([]);
   const [pagination, setPagination] = useState(null);
-  const [filters, setFilters] = useState({ search: '', location: '', salary: '', jobType: '' });
+  const [filters, setFilters] = useState({ search: '', location: '', minSalary: 0, jobType: '' });
   const [applyingJobId, setApplyingJobId] = useState(null);
   const [applyForm, setApplyForm] = useState({ coverLetter: '', resumeUrl: '' });
 
@@ -35,7 +35,8 @@ export default function App() {
     description: '',
     location: '',
     jobType: 'full_time',
-    salaryRange: '',
+    salaryMinK: 50,
+    salaryMaxK: 100,
     requiredSkills: '',
   });
   const [selectedJobApplicants, setSelectedJobApplicants] = useState(null);
@@ -68,7 +69,18 @@ export default function App() {
 
   async function loadJobs(activeFilters = filters, page = 1) {
     try {
-      const res = await api.listJobs({ ...activeFilters, status: 'open', page, limit: 10 });
+      const query = {
+        search: activeFilters.search,
+        location: activeFilters.location,
+        jobType: activeFilters.jobType,
+        status: 'open',
+        page,
+        limit: 10,
+      };
+      if (Number(activeFilters.minSalary) > 0) {
+        query.minSalary = Number(activeFilters.minSalary);
+      }
+      const res = await api.listJobs(query);
       setJobs(res.data);
       setPagination(res.pagination || null);
     } catch (err) {
@@ -161,7 +173,11 @@ export default function App() {
     clearMessages();
     try {
       const payload = {
-        ...newJob,
+        jobTitle: newJob.jobTitle,
+        description: newJob.description,
+        location: newJob.location,
+        jobType: newJob.jobType,
+        salaryRange: `$${newJob.salaryMinK}k - $${newJob.salaryMaxK}k`,
         requiredSkills: newJob.requiredSkills
           .split(',')
           .map((s) => s.trim())
@@ -174,7 +190,8 @@ export default function App() {
         description: '',
         location: '',
         jobType: 'full_time',
-        salaryRange: '',
+        salaryMinK: 50,
+        salaryMaxK: 100,
         requiredSkills: '',
       });
       loadMyJobs();
@@ -472,12 +489,24 @@ export default function App() {
                 value={filters.location}
                 onChange={(e) => setFilters({ ...filters, location: e.target.value })}
               />
-              <input
-                style={{ flex: 1 }}
-                placeholder="Salary"
-                value={filters.salary}
-                onChange={(e) => setFilters({ ...filters, salary: e.target.value })}
-              />
+              <div style={{ flex: 1, minWidth: 160 }}>
+                <label style={{ marginBottom: 2 }}>
+                  Min Salary:{' '}
+                  {Number(filters.minSalary) > 0
+                    ? `$${Number(filters.minSalary) / 1000}k+`
+                    : 'Any'}
+                </label>
+                <input
+                  type="range"
+                  min="0"
+                  max="300000"
+                  step="10000"
+                  value={filters.minSalary}
+                  onChange={(e) =>
+                    setFilters({ ...filters, minSalary: Number(e.target.value) })
+                  }
+                />
+              </div>
               <select
                 style={{ flex: 1 }}
                 value={filters.jobType}
@@ -667,12 +696,41 @@ export default function App() {
                     </select>
                   </div>
                   <div className="field">
-                    <label>Salary Range</label>
-                    <input
-                      placeholder="e.g. $90k - $130k"
-                      value={newJob.salaryRange}
-                      onChange={(e) => setNewJob({ ...newJob, salaryRange: e.target.value })}
-                    />
+                    <label>
+                      Salary Range: ${newJob.salaryMinK}k – ${newJob.salaryMaxK}k
+                    </label>
+                    <div className="row">
+                      <input
+                        type="range"
+                        min="20"
+                        max="300"
+                        step="5"
+                        value={newJob.salaryMinK}
+                        onChange={(e) => {
+                          const val = Number(e.target.value);
+                          setNewJob({
+                            ...newJob,
+                            salaryMinK: val,
+                            salaryMaxK: Math.max(val, newJob.salaryMaxK),
+                          });
+                        }}
+                      />
+                      <input
+                        type="range"
+                        min="20"
+                        max="300"
+                        step="5"
+                        value={newJob.salaryMaxK}
+                        onChange={(e) => {
+                          const val = Number(e.target.value);
+                          setNewJob({
+                            ...newJob,
+                            salaryMaxK: val,
+                            salaryMinK: Math.min(val, newJob.salaryMinK),
+                          });
+                        }}
+                      />
+                    </div>
                   </div>
                 </div>
                 <div className="field">
