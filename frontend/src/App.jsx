@@ -101,7 +101,7 @@ export default function App() {
 
   useEffect(() => {
     if (!user) return;
-    if (tab === 'applications' && user.role === 'job_seeker') {
+    if (user.role === 'job_seeker') {
       loadMyApplications();
     } else if (tab === 'employer' && user.role === 'employer') {
       loadMyJobs();
@@ -136,6 +136,7 @@ export default function App() {
     setToken(null);
     setUser(null);
     setProfile(null);
+    setMyApplications([]);
     setTab('jobs');
     clearMessages();
   }
@@ -148,6 +149,7 @@ export default function App() {
       setNotice('Application submitted!');
       setApplyingJobId(null);
       setApplyForm({ coverLetter: '', resumeUrl: '' });
+      loadMyApplications();
       loadJobs();
     } catch (err) {
       setError(err.message);
@@ -522,48 +524,54 @@ export default function App() {
                     </div>
                   )}
 
-                  {user?.role === 'job_seeker' && (
-                    <>
-                      {applyingJobId === job.jobId ? (
-                        <form
-                          onSubmit={(e) => handleApplySubmit(e, job.jobId)}
-                          style={{ marginTop: 12, borderTop: '1px solid var(--border)', paddingTop: 12 }}
-                        >
-                          <div className="field">
-                            <label>Cover Letter</label>
-                            <textarea
-                              value={applyForm.coverLetter}
-                              onChange={(e) =>
-                                setApplyForm({ ...applyForm, coverLetter: e.target.value })
-                              }
-                            />
-                          </div>
-                          <div className="field">
-                            <label>Resume URL</label>
-                            <input
-                              placeholder="https://..."
-                              value={applyForm.resumeUrl}
-                              onChange={(e) =>
-                                setApplyForm({ ...applyForm, resumeUrl: e.target.value })
-                              }
-                            />
-                          </div>
-                          <div className="row">
-                            <button type="submit">Submit Application</button>
-                            <button
-                              type="button"
-                              className="secondary"
-                              onClick={() => setApplyingJobId(null)}
-                            >
-                              Cancel
-                            </button>
-                          </div>
-                        </form>
-                      ) : (
-                        <button onClick={() => setApplyingJobId(job.jobId)}>Apply Now</button>
-                      )}
-                    </>
-                  )}
+                  {user?.role === 'job_seeker' && (() => {
+                    const existingApp = myApplications.find((a) => a.jobId === job.jobId);
+                    if (existingApp) {
+                      return (
+                        <span className={`badge ${existingApp.applicationStatus}`}>
+                          Applied ({existingApp.applicationStatus.replace('_', ' ')})
+                        </span>
+                      );
+                    }
+                    return applyingJobId === job.jobId ? (
+                      <form
+                        onSubmit={(e) => handleApplySubmit(e, job.jobId)}
+                        style={{ marginTop: 12, borderTop: '1px solid var(--border)', paddingTop: 12 }}
+                      >
+                        <div className="field">
+                          <label>Cover Letter</label>
+                          <textarea
+                            value={applyForm.coverLetter}
+                            onChange={(e) =>
+                              setApplyForm({ ...applyForm, coverLetter: e.target.value })
+                            }
+                          />
+                        </div>
+                        <div className="field">
+                          <label>Resume URL</label>
+                          <input
+                            placeholder="https://..."
+                            value={applyForm.resumeUrl}
+                            onChange={(e) =>
+                              setApplyForm({ ...applyForm, resumeUrl: e.target.value })
+                            }
+                          />
+                        </div>
+                        <div className="row">
+                          <button type="submit">Submit Application</button>
+                          <button
+                            type="button"
+                            className="secondary"
+                            onClick={() => setApplyingJobId(null)}
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      </form>
+                    ) : (
+                      <button onClick={() => setApplyingJobId(job.jobId)}>Apply Now</button>
+                    );
+                  })()}
                   {!user && (
                     <button className="secondary" onClick={() => setTab('auth')}>
                       Sign in as Job Seeker to apply
