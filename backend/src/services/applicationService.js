@@ -27,14 +27,17 @@ const applicationService = {
     let resolvedResumeUrl = (resumeUrl || '').trim();
     if (!resolvedResumeUrl) {
       const profile = ProfileModel.getJobSeekerProfile(seekerId);
-      resolvedResumeUrl = profile?.resumeUrl || '';
+      resolvedResumeUrl = (profile?.resumeUrl || '').trim();
+    }
+    if (!resolvedResumeUrl) {
+      throw new BadRequestError('Resume URL or an uploaded profile resume is required to apply');
     }
 
     return ApplicationModel.create({
       jobId,
       seekerId,
       resumeUrl: resolvedResumeUrl,
-      coverLetter,
+      coverLetter: (coverLetter || '').trim(),
     });
   },
 

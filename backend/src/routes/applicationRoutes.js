@@ -17,8 +17,12 @@ const idParamSchema = z.object({
 });
 
 const applySchema = z.object({
-  resumeUrl: z.string().max(500).optional().default(''),
-  coverLetter: z.string().max(5000).optional().default(''),
+  resumeUrl: z.string().trim().max(500).optional().default(''),
+  coverLetter: z
+    .string()
+    .trim()
+    .min(1, 'Cover letter is required')
+    .max(5000, 'Cover letter cannot exceed 5000 characters'),
 });
 
 const STATUS_ALIASES = {

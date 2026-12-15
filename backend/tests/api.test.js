@@ -54,7 +54,7 @@ describe('OneHash Database Schema & REST API', () => {
     const empRes = await request(app).post('/api/v1/auth/register').send({
       name: 'Alice HR',
       email: 'hr@acme.io',
-      password: 'password123',
+      password: 'Password@123',
       role: 'employer',
       companyName: 'Acme Corp',
       location: 'Remote',
@@ -67,7 +67,7 @@ describe('OneHash Database Schema & REST API', () => {
     const emp2Res = await request(app).post('/api/v1/auth/register').send({
       name: 'Bob Recruiter',
       email: 'talent@beta.io',
-      password: 'password123',
+      password: 'Password@123',
       role: 'employer',
       companyName: 'Beta Labs',
     });
@@ -77,7 +77,7 @@ describe('OneHash Database Schema & REST API', () => {
     const seekerRes = await request(app).post('/api/v1/auth/register').send({
       name: 'Charlie Dev',
       email: 'dev@onehash.io',
-      password: 'password123',
+      password: 'Password@123',
       role: 'job_seeker',
     });
     assert.equal(seekerRes.status, 201);
@@ -87,7 +87,7 @@ describe('OneHash Database Schema & REST API', () => {
     const dupRes = await request(app).post('/api/v1/auth/register').send({
       name: 'Charlie Dup',
       email: 'dev@onehash.io',
-      password: 'password123',
+      password: 'Password@123',
       role: 'job_seeker',
     });
     assert.equal(dupRes.status, 409);
@@ -96,7 +96,7 @@ describe('OneHash Database Schema & REST API', () => {
   it('logs in and updates Job Seeker profile (skills, education, experience, resumeUrl)', async () => {
     const loginRes = await request(app).post('/api/v1/auth/login').send({
       email: 'dev@onehash.io',
-      password: 'password123',
+      password: 'Password@123',
     });
     assert.equal(loginRes.status, 200);
     assert.ok(loginRes.body.data.token);
@@ -154,9 +154,44 @@ describe('OneHash Database Schema & REST API', () => {
     assert.equal(listRes.status, 200);
     assert.equal(listRes.body.data.length, 1);
     assert.equal(listRes.body.data[0].salaryRange, '$90k - $130k');
+
+    const salaryRes = await request(app).get('/api/v1/jobs?minSalary=100000&location=Remote');
+    assert.equal(salaryRes.status, 200);
+    assert.equal(salaryRes.body.data.length, 1);
+
+    const highSalaryRes = await request(app).get('/api/v1/jobs?minSalary=200000');
+    assert.equal(highSalaryRes.status, 200);
+    assert.equal(highSalaryRes.body.data.length, 0);
+
+    const typeSearchRes = await request(app).get('/api/v1/jobs?search=remote&location=%20%20');
+    assert.equal(typeSearchRes.status, 200);
+    assert.equal(typeSearchRes.body.data.length, 1);
   });
 
-  it('allows Job Seeker to apply, prevents duplicates, and lets Employer update status', async () => {
+  it('allows Job Seeker to apply, requires content, prevents duplicates, and lets Employer update status', async () => {
+    const emptyCoverRes = await request(app)
+      .post(`/api/v1/applications/jobs/${createdJobId}`)
+      .set('Authorization', `Bearer ${seekerToken}`)
+      .send({
+        resumeUrl: 'https://example.com/resume.pdf',
+        coverLetter: '   ',
+      });
+    assert.equal(emptyCoverRes.status, 422);
+
+    const noResumeSeeker = await request(app).post('/api/v1/auth/register').send({
+      name: 'No Resume Seeker',
+      email: 'noresume@onehash.io',
+      password: 'Password@123',
+      role: 'job_seeker',
+    });
+    const missingResumeRes = await request(app)
+      .post(`/api/v1/applications/jobs/${createdJobId}`)
+      .set('Authorization', `Bearer ${noResumeSeeker.body.data.token}`)
+      .send({
+        coverLetter: 'Excited to build OneHash!',
+      });
+    assert.equal(missingResumeRes.status, 400);
+
     const applyRes = await request(app)
       .post(`/api/v1/applications/jobs/${createdJobId}`)
       .set('Authorization', `Bearer ${seekerToken}`)
@@ -173,7 +208,10 @@ describe('OneHash Database Schema & REST API', () => {
     const dupApply = await request(app)
       .post(`/api/v1/applications/jobs/${createdJobId}`)
       .set('Authorization', `Bearer ${seekerToken}`)
-      .send({ resumeUrl: 'https://example.com/resume.pdf' });
+      .send({
+        resumeUrl: 'https://example.com/resume.pdf',
+        coverLetter: 'Re-applying to the same job',
+      });
     assert.equal(dupApply.status, 409);
 
     const statusRes = await request(app)
@@ -195,6 +233,15 @@ describe('OneHash Database Schema & REST API', () => {
     });
     assert.equal(badLogin.status, 422);
     assert.equal(badLogin.body.error.code, 'VALIDATION_ERROR');
+
+    const weakRegister = await request(app).post('/api/v1/auth/register').send({
+      name: 'Weak Pw User',
+      email: 'weakpw@onehash.io',
+      password: 'password123',
+      role: 'job_seeker',
+    });
+    assert.equal(weakRegister.status, 422);
+    assert.equal(weakRegister.body.error.code, 'VALIDATION_ERROR');
   });
 
   it('blocks unauthenticated/invalid tokens and revokes token on logout', async () => {
@@ -222,7 +269,7 @@ describe('OneHash Database Schema & REST API', () => {
     // Fresh login issues a new valid token
     const relogin = await request(app).post('/api/v1/auth/login').send({
       email: 'dev@onehash.io',
-      password: 'password123',
+      password: 'Password@123',
     });
     assert.equal(relogin.status, 200);
     const freshToken = relogin.body.data.token;
@@ -354,7 +401,7 @@ describe('OneHash Database Schema & REST API', () => {
 
     const seekerLogin = await request(app).post('/api/v1/auth/login').send({
       email: 'dev@onehash.io',
-      password: 'password123',
+      password: 'Password@123',
     });
     const activeSeekerToken = seekerLogin.body.data.token;
 
@@ -487,7 +534,7 @@ describe('OneHash Database Schema & REST API', () => {
   it('executes full application status lifecycle (applied -> under_review -> shortlisted -> selected/rejected) and enforces closed-job rules', async () => {
     const seekerLogin = await request(app).post('/api/v1/auth/login').send({
       email: 'dev@onehash.io',
-      password: 'password123',
+      password: 'Password@123',
     });
     const activeSeekerToken = seekerLogin.body.data.token;
 
@@ -568,7 +615,7 @@ describe('OneHash Database Schema & REST API', () => {
 
     const seekerLogin = await request(app).post('/api/v1/auth/login').send({
       email: 'dev@onehash.io',
-      password: 'password123',
+      password: 'Password@123',
     });
     const activeSeekerToken = seekerLogin.body.data.token;
 

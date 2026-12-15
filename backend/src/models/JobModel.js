@@ -114,15 +114,15 @@ const JobModel = {
     const conditions = [];
     const params = [];
 
-    if (search) {
+    if (search && search.trim()) {
       conditions.push(
-        '(j.job_title LIKE ? OR j.required_skills LIKE ? OR ep.company_name LIKE ? OR j.description LIKE ?)'
+        "(j.job_title LIKE ? OR j.required_skills LIKE ? OR ep.company_name LIKE ? OR j.description LIKE ? OR j.location LIKE ? OR REPLACE(j.job_type, '_', ' ') LIKE ?)"
       );
       const pattern = `%${search.trim()}%`;
-      params.push(pattern, pattern, pattern, pattern);
+      params.push(pattern, pattern, pattern, pattern, pattern, pattern);
     }
 
-    if (title) {
+    if (title && title.trim()) {
       conditions.push('j.job_title LIKE ?');
       params.push(`%${title.trim()}%`);
     }
@@ -140,17 +140,18 @@ const JobModel = {
       }
     }
 
-    if (company) {
+    if (company && company.trim()) {
       conditions.push('ep.company_name LIKE ?');
       params.push(`%${company.trim()}%`);
     }
 
-    if (location) {
-      conditions.push('j.location LIKE ?');
-      params.push(`%${location.trim()}%`);
+    if (location && location.trim()) {
+      conditions.push('(j.location LIKE ? OR ep.location LIKE ?)');
+      const locPattern = `%${location.trim()}%`;
+      params.push(locPattern, locPattern);
     }
 
-    if (salary) {
+    if (salary && salary.trim()) {
       conditions.push('j.salary_range LIKE ?');
       params.push(`%${salary.trim()}%`);
     }

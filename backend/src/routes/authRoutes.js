@@ -9,7 +9,13 @@ const router = Router();
 const registerSchema = z.object({
   name: z.string().min(2, 'Name must be at least 2 characters').max(120),
   email: z.string().email('Valid email is required'),
-  password: z.string().min(6, 'Password must be at least 6 characters'),
+  password: z
+    .string()
+    .min(8, 'Password must be at least 8 characters')
+    .regex(/[a-z]/, 'Password must include at least 1 lowercase letter')
+    .regex(/[A-Z]/, 'Password must include at least 1 uppercase letter')
+    .regex(/\d/, 'Password must include at least 1 number')
+    .regex(/[^A-Za-z0-9]/, 'Password must include at least 1 special character'),
   role: z.enum(['job_seeker', 'employer']),
   companyName: z.string().max(150).optional(),
   location: z.string().max(150).optional(),

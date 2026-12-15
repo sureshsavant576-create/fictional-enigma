@@ -1,8 +1,19 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { api, getToken, setToken } from './api/client';
 
 const JOB_TYPES = ['full_time', 'part_time', 'contract', 'internship', 'remote'];
 const APP_STATUSES = ['applied', 'under_review', 'shortlisted', 'rejected', 'selected'];
+const PASSWORD_RULES = [
+  { id: 'length', label: 'At least 8 characters', test: (p) => p.length >= 8 },
+  { id: 'lower', label: 'At least 1 lowercase letter (a-z)', test: (p) => /[a-z]/.test(p) },
+  { id: 'upper', label: 'At least 1 uppercase letter (A-Z)', test: (p) => /[A-Z]/.test(p) },
+  { id: 'number', label: 'At least 1 number (0-9)', test: (p) => /\d/.test(p) },
+  {
+    id: 'special',
+    label: 'At least 1 special character (!@#$...)',
+    test: (p) => /[^A-Za-z0-9]/.test(p),
+  },
+];
 
 export default function App() {
   const [user, setUser] = useState(null);
@@ -13,6 +24,7 @@ export default function App() {
   const [loading, setLoading] = useState(Boolean(getToken()));
 
   const [authMode, setAuthMode] = useState('login');
+  const [passwordFocused, setPasswordFocused] = useState(false);
   const [authForm, setAuthForm] = useState({
     email: '',
     password: '',
@@ -41,7 +53,11 @@ export default function App() {
   });
   const [selectedJobApplicants, setSelectedJobApplicants] = useState(null);
   const [applicants, setApplicants] = useState([]);
+  const [statusDrafts, setStatusDrafts] = useState({});
+  const [savingStatusId, setSavingStatusId] = useState(null);
   const [profileForm, setProfileForm] = useState({});
+  const jobsRequestIdRef = useRef(0);
+  const filterDebounceRef = useRef(null);
 
   function clearMessages() {
     setError('');
@@ -68,10 +84,11 @@ export default function App() {
   }
 
   async function loadJobs(activeFilters = filters, page = 1) {
+    const requestId = ++jobsRequestIdRef.current;
     try {
       const query = {
-        search: activeFilters.search,
-        location: activeFilters.location,
+        search: activeFilters.search.trim(),
+        location: activeFilters.location.trim(),
         jobType: activeFilters.jobType,
         status: 'open',
         page,
@@ -81,11 +98,26 @@ export default function App() {
         query.minSalary = Number(activeFilters.minSalary);
       }
       const res = await api.listJobs(query);
+      if (requestId !== jobsRequestIdRef.current) return;
       setJobs(res.data);
       setPagination(res.pagination || null);
     } catch (err) {
+      if (requestId !== jobsRequestIdRef.current) return;
       setError(err.message);
     }
+  }
+
+  function scheduleFilterLoad(nextFilters, delayMs = 200) {
+    if (filterDebounceRef.current) {
+      clearTimeout(filterDebounceRef.current);
+    }
+    if (delayMs === 0) {
+      loadJobs(nextFilters, 1);
+      return;
+    }
+    filterDebounceRef.current = setTimeout(() => {
+      loadJobs(nextFilters, 1);
+    }, delayMs);
   }
 
   async function loadMyApplications() {
@@ -123,6 +155,13 @@ export default function App() {
   async function handleAuthSubmit(e) {
     e.preventDefault();
     clearMessages();
+    if (authMode === 'register') {
+      const failedRule = PASSWORD_RULES.find((rule) => !rule.test(authForm.password));
+      if (failedRule) {
+        setError(`Password requirement not met: ${failedRule.label}.`);
+        return;
+      }
+    }
     try {
       const res =
         authMode === 'login'
@@ -156,8 +195,18 @@ export default function App() {
   async function handleApplySubmit(e, jobId) {
     e.preventDefault();
     clearMessages();
+    const coverLetter = applyForm.coverLetter.trim();
+    const resumeUrl = (applyForm.resumeUrl || profile?.resumeUrl || '').trim();
+    if (!coverLetter) {
+      setError('Cover letter is required.');
+      return;
+    }
+    if (!resumeUrl) {
+      setError('Resume URL or an uploaded profile resume is required.');
+      return;
+    }
     try {
-      await api.applyToJob(jobId, applyForm);
+      await api.applyToJob(jobId, { coverLetter, resumeUrl });
       setNotice('Application submitted!');
       setApplyingJobId(null);
       setApplyForm({ coverLetter: '', resumeUrl: '' });
@@ -234,6 +283,11 @@ export default function App() {
       const res = await api.listJobApplicants(jobId);
       setSelectedJobApplicants(jobId);
       setApplicants(res.data);
+      const drafts = {};
+      for (const app of res.data) {
+        drafts[app.applicationId] = app.applicationStatus;
+      }
+      setStatusDrafts(drafts);
     } catch (err) {
       setError(err.message);
     }
@@ -241,14 +295,18 @@ export default function App() {
 
   async function handleStatusChange(applicationId, applicationStatus) {
     clearMessages();
+    setSavingStatusId(applicationId);
     try {
       await api.updateApplicationStatus(applicationId, applicationStatus);
       setApplicants((prev) =>
         prev.map((a) => (a.applicationId === applicationId ? { ...a, applicationStatus } : a))
       );
-      setNotice('Application status updated.');
+      setStatusDrafts((prev) => ({ ...prev, [applicationId]: applicationStatus }));
+      setNotice('Application status saved.');
     } catch (err) {
       setError(err.message);
+    } finally {
+      setSavingStatusId(null);
     }
   }
 
@@ -457,8 +515,26 @@ export default function App() {
                   type="password"
                   required
                   value={authForm.password}
+                  onFocus={() => setPasswordFocused(true)}
+                  onBlur={() => setPasswordFocused(false)}
                   onChange={(e) => setAuthForm({ ...authForm, password: e.target.value })}
                 />
+                {authMode === 'register' &&
+                  (passwordFocused ||
+                    (authForm.password.length > 0 &&
+                      PASSWORD_RULES.some((rule) => !rule.test(authForm.password)))) && (
+                    <ul className="password-rules" aria-live="polite">
+                      {PASSWORD_RULES.map((rule) => {
+                        const met = rule.test(authForm.password);
+                        return (
+                          <li key={rule.id} className={`pw-rule ${met ? 'met' : ''}`}>
+                            <span>{met ? '✓' : '○'}</span>
+                            <span>{rule.label}</span>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  )}
               </div>
 
               <button type="submit">
@@ -474,20 +550,29 @@ export default function App() {
               className="card row"
               onSubmit={(e) => {
                 e.preventDefault();
-                loadJobs(filters);
+                clearMessages();
+                scheduleFilterLoad(filters, 0);
               }}
             >
               <input
                 style={{ flex: 2 }}
                 placeholder="Search title, skills, or company..."
                 value={filters.search}
-                onChange={(e) => setFilters({ ...filters, search: e.target.value })}
+                onChange={(e) => {
+                  const next = { ...filters, search: e.target.value };
+                  setFilters(next);
+                  scheduleFilterLoad(next, 250);
+                }}
               />
               <input
                 style={{ flex: 1 }}
                 placeholder="Location"
                 value={filters.location}
-                onChange={(e) => setFilters({ ...filters, location: e.target.value })}
+                onChange={(e) => {
+                  const next = { ...filters, location: e.target.value };
+                  setFilters(next);
+                  scheduleFilterLoad(next, 250);
+                }}
               />
               <div style={{ flex: 1, minWidth: 160 }}>
                 <label style={{ marginBottom: 2 }}>
@@ -502,15 +587,21 @@ export default function App() {
                   max="300000"
                   step="10000"
                   value={filters.minSalary}
-                  onChange={(e) =>
-                    setFilters({ ...filters, minSalary: Number(e.target.value) })
-                  }
+                  onChange={(e) => {
+                    const next = { ...filters, minSalary: Number(e.target.value) };
+                    setFilters(next);
+                    scheduleFilterLoad(next, 150);
+                  }}
                 />
               </div>
               <select
                 style={{ flex: 1 }}
                 value={filters.jobType}
-                onChange={(e) => setFilters({ ...filters, jobType: e.target.value })}
+                onChange={(e) => {
+                  const next = { ...filters, jobType: e.target.value };
+                  setFilters(next);
+                  scheduleFilterLoad(next, 0);
+                }}
               >
                 <option value="">All types</option>
                 {JOB_TYPES.map((t) => (
@@ -520,6 +611,23 @@ export default function App() {
                 ))}
               </select>
               <button type="submit">Search</button>
+              {(filters.search ||
+                filters.location ||
+                Number(filters.minSalary) > 0 ||
+                filters.jobType) && (
+                <button
+                  type="button"
+                  className="secondary"
+                  onClick={() => {
+                    const reset = { search: '', location: '', minSalary: 0, jobType: '' };
+                    setFilters(reset);
+                    clearMessages();
+                    scheduleFilterLoad(reset, 0);
+                  }}
+                >
+                  Clear
+                </button>
+              )}
             </form>
 
             {jobs.length === 0 ? (
@@ -568,8 +676,10 @@ export default function App() {
                         style={{ marginTop: 12, borderTop: '1px solid var(--border)', paddingTop: 12 }}
                       >
                         <div className="field">
-                          <label>Cover Letter</label>
+                          <label>Cover Letter *</label>
                           <textarea
+                            required
+                            placeholder="Briefly explain why you are a good fit for this role..."
                             value={applyForm.coverLetter}
                             onChange={(e) =>
                               setApplyForm({ ...applyForm, coverLetter: e.target.value })
@@ -577,9 +687,10 @@ export default function App() {
                           />
                         </div>
                         <div className="field">
-                          <label>Resume URL</label>
+                          <label>Resume URL *</label>
                           <input
-                            placeholder="https://..."
+                            required
+                            placeholder="https://... (or upload a resume in Profile)"
                             value={applyForm.resumeUrl}
                             onChange={(e) =>
                               setApplyForm({ ...applyForm, resumeUrl: e.target.value })
@@ -591,14 +702,27 @@ export default function App() {
                           <button
                             type="button"
                             className="secondary"
-                            onClick={() => setApplyingJobId(null)}
+                            onClick={() => {
+                              setApplyingJobId(null);
+                              setApplyForm({ coverLetter: '', resumeUrl: '' });
+                            }}
                           >
                             Cancel
                           </button>
                         </div>
                       </form>
                     ) : (
-                      <button onClick={() => setApplyingJobId(job.jobId)}>Apply Now</button>
+                      <button
+                        onClick={() => {
+                          setApplyingJobId(job.jobId);
+                          setApplyForm({
+                            coverLetter: '',
+                            resumeUrl: profile?.resumeUrl || '',
+                          });
+                        }}
+                      >
+                        Apply Now
+                      </button>
                     );
                   })()}
                   {!user && (
@@ -807,19 +931,40 @@ export default function App() {
                                   <div className="muted">{app.applicant.experience}</div>
                                 )}
                               </div>
-                              <select
-                                style={{ width: 'auto' }}
-                                value={app.applicationStatus}
-                                onChange={(e) =>
-                                  handleStatusChange(app.applicationId, e.target.value)
-                                }
-                              >
-                                {APP_STATUSES.map((s) => (
-                                  <option key={s} value={s}>
-                                    {s.replace('_', ' ')}
-                                  </option>
-                                ))}
-                              </select>
+                              <div className="row" style={{ gap: 8 }}>
+                                <select
+                                  style={{ width: 'auto' }}
+                                  value={statusDrafts[app.applicationId] ?? app.applicationStatus}
+                                  onChange={(e) =>
+                                    setStatusDrafts((prev) => ({
+                                      ...prev,
+                                      [app.applicationId]: e.target.value,
+                                    }))
+                                  }
+                                >
+                                  {APP_STATUSES.map((s) => (
+                                    <option key={s} value={s}>
+                                      {s.replace('_', ' ')}
+                                    </option>
+                                  ))}
+                                </select>
+                                <button
+                                  type="button"
+                                  disabled={
+                                    savingStatusId === app.applicationId ||
+                                    (statusDrafts[app.applicationId] ?? app.applicationStatus) ===
+                                      app.applicationStatus
+                                  }
+                                  onClick={() =>
+                                    handleStatusChange(
+                                      app.applicationId,
+                                      statusDrafts[app.applicationId] ?? app.applicationStatus
+                                    )
+                                  }
+                                >
+                                  {savingStatusId === app.applicationId ? 'Saving...' : 'Save'}
+                                </button>
+                              </div>
                             </div>
                             {app.coverLetter && (
                               <p style={{ margin: '8px 0 0' }}>{app.coverLetter}</p>
