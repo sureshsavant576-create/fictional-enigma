@@ -67,6 +67,14 @@ router.get(
   applicationController.getById
 );
 
+router.delete(
+  '/:id',
+  authenticate,
+  requireRole(UserModel.ROLES.JOB_SEEKER),
+  validate(idParamSchema, 'params'),
+  applicationController.withdraw
+);
+
 // Employer routes
 router.get(
   '/jobs/:jobId',

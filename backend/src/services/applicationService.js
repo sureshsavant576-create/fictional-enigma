@@ -93,6 +93,18 @@ const applicationService = {
 
     return ApplicationModel.updateStatus(applicationId, applicationStatus);
   },
+
+  withdrawApplication(applicationId, seekerId) {
+    const application = ApplicationModel.findById(applicationId);
+    if (!application) {
+      throw new NotFoundError('Application not found');
+    }
+    if (application.seekerId !== seekerId) {
+      throw new ForbiddenError('You can only withdraw your own applications');
+    }
+
+    ApplicationModel.delete(applicationId);
+  },
 };
 
 module.exports = applicationService;

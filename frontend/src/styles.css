@@ -123,6 +123,15 @@ button:hover {
   background: var(--primary-hover);
 }
 
+button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+button:disabled:hover {
+  background: var(--primary);
+}
+
 button.secondary {
   background: #fff;
   color: var(--text);
@@ -133,14 +142,67 @@ button.secondary:hover {
   background: #f1f3f8;
 }
 
+button.secondary:disabled:hover {
+  background: #fff;
+}
+
 button.danger {
   background: var(--danger);
 }
 
-button.active-tab {
+button.active-tab,
+button.secondary.active-tab,
+button.secondary.active-tab:hover,
+button.secondary.active-tab:focus {
   background: var(--primary);
   color: #fff;
   border-color: var(--primary);
+}
+
+.filter-bar {
+  display: flex;
+  gap: 10px;
+  align-items: flex-end;
+  flex-wrap: wrap;
+}
+
+.filter-search {
+  flex: 2 1 220px;
+}
+
+.filter-field {
+  flex: 1 1 140px;
+}
+
+.filter-salary {
+  flex: 1 1 170px;
+  min-width: 170px;
+}
+
+.filter-status {
+  flex: 1 1 185px;
+  min-width: 185px;
+}
+
+.filter-actions {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+@media (max-width: 640px) {
+  .filter-search,
+  .filter-field,
+  .filter-salary,
+  .filter-status,
+  .filter-actions {
+    flex: 1 1 100%;
+    min-width: 0;
+  }
+
+  .filter-actions button {
+    flex: 1;
+  }
 }
 
 .badge {

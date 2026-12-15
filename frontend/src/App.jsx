@@ -3,6 +3,32 @@ import { api, getToken, setToken } from './api/client';
 
 const JOB_TYPES = ['full_time', 'part_time', 'contract', 'internship', 'remote'];
 const APP_STATUSES = ['applied', 'under_review', 'shortlisted', 'rejected', 'selected'];
+const VALID_TABS = new Set(['jobs', 'applications', 'employer', 'profile', 'auth']);
+const INITIAL_AUTH_FORM = {
+  email: '',
+  password: '',
+  name: '',
+  role: 'job_seeker',
+  companyName: '',
+  location: '',
+};
+const INITIAL_JOB_FORM = {
+  jobTitle: '',
+  description: '',
+  location: '',
+  jobType: 'full_time',
+  salaryMinK: 50,
+  salaryMaxK: 100,
+  requiredSkills: '',
+};
+const INITIAL_FILTERS = {
+  search: '',
+  location: '',
+  minSalary: 0,
+  jobType: '',
+  status: '',
+};
+
 const PASSWORD_RULES = [
   { id: 'length', label: 'At least 8 characters', test: (p) => p.length >= 8 },
   { id: 'lower', label: 'At least 1 lowercase letter (a-z)', test: (p) => /[a-z]/.test(p) },
@@ -15,48 +41,167 @@ const PASSWORD_RULES = [
   },
 ];
 
+function getHashTab() {
+  const hash = window.location.hash.replace(/^#/, '');
+  return VALID_TABS.has(hash) ? hash : 'jobs';
+}
+
+function parseSalaryRange(salaryRange) {
+  const matches = [...String(salaryRange || '').matchAll(/(\d[\d,]*)\s*(k)?/gi)].map((m) => {
+    const raw = Number(m[1].replace(/,/g, ''));
+    const inThousands = m[2] ? raw : raw >= 1000 ? Math.round(raw / 1000) : raw;
+    return Math.min(300, Math.max(20, Math.round(inThousands / 5) * 5));
+  });
+  if (matches.length === 0) return { salaryMinK: 50, salaryMaxK: 100 };
+  const minVal = Math.min(...matches);
+  const maxVal = Math.max(...matches);
+  return { salaryMinK: minVal, salaryMaxK: maxVal };
+}
+
+function buildJobPayload(form) {
+  return {
+    jobTitle: form.jobTitle,
+    description: form.description,
+    location: form.location,
+    jobType: form.jobType,
+    salaryRange: `$${form.salaryMinK}k - $${form.salaryMaxK}k`,
+    requiredSkills: form.requiredSkills
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean),
+  };
+}
+
+function formatDate(iso) {
+  if (!iso) return '';
+  const normalized = iso.includes('T') ? iso : `${iso.replace(' ', 'T')}Z`;
+  const parsed = new Date(normalized);
+  return Number.isNaN(parsed.getTime()) ? iso : parsed.toLocaleDateString();
+}
+
+function JobFormFields({ idPrefix, form, onChange }) {
+  return (
+    <>
+      <div className="grid-2">
+        <div className="field">
+          <label htmlFor={`${idPrefix}-title`}>Job Title</label>
+          <input
+            id={`${idPrefix}-title`}
+            required
+            value={form.jobTitle}
+            onChange={(e) => onChange({ ...form, jobTitle: e.target.value })}
+          />
+        </div>
+        <div className="field">
+          <label htmlFor={`${idPrefix}-location`}>Location</label>
+          <input
+            id={`${idPrefix}-location`}
+            required
+            value={form.location}
+            onChange={(e) => onChange({ ...form, location: e.target.value })}
+          />
+        </div>
+        <div className="field">
+          <label htmlFor={`${idPrefix}-type`}>Job Type</label>
+          <select
+            id={`${idPrefix}-type`}
+            value={form.jobType}
+            onChange={(e) => onChange({ ...form, jobType: e.target.value })}
+          >
+            {JOB_TYPES.map((t) => (
+              <option key={t} value={t}>
+                {t.replace('_', ' ')}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div className="field">
+          <label htmlFor={`${idPrefix}-salary-min`}>
+            Salary Range: ${form.salaryMinK}k – ${form.salaryMaxK}k
+          </label>
+          <div className="row">
+            <input
+              id={`${idPrefix}-salary-min`}
+              type="range"
+              min="20"
+              max="300"
+              step="5"
+              value={form.salaryMinK}
+              onChange={(e) => {
+                const val = Number(e.target.value);
+                onChange({
+                  ...form,
+                  salaryMinK: val,
+                  salaryMaxK: Math.max(val, form.salaryMaxK),
+                });
+              }}
+            />
+            <input
+              id={`${idPrefix}-salary-max`}
+              aria-label="Maximum salary"
+              type="range"
+              min="20"
+              max="300"
+              step="5"
+              value={form.salaryMaxK}
+              onChange={(e) => {
+                const val = Number(e.target.value);
+                onChange({
+                  ...form,
+                  salaryMaxK: val,
+                  salaryMinK: Math.min(val, form.salaryMinK),
+                });
+              }}
+            />
+          </div>
+        </div>
+      </div>
+      <div className="field">
+        <label htmlFor={`${idPrefix}-skills`}>Required Skills (comma-separated)</label>
+        <input
+          id={`${idPrefix}-skills`}
+          placeholder="Node.js, React, SQL"
+          value={form.requiredSkills}
+          onChange={(e) => onChange({ ...form, requiredSkills: e.target.value })}
+        />
+      </div>
+      <div className="field">
+        <label htmlFor={`${idPrefix}-desc`}>Description</label>
+        <textarea
+          id={`${idPrefix}-desc`}
+          required
+          value={form.description}
+          onChange={(e) => onChange({ ...form, description: e.target.value })}
+        />
+      </div>
+    </>
+  );
+}
+
 export default function App() {
   const [user, setUser] = useState(null);
   const [profile, setProfile] = useState(null);
-  const [tab, setTab] = useState('jobs');
+  const [tab, setTab] = useState(getHashTab);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [loading, setLoading] = useState(Boolean(getToken()));
 
   const [authMode, setAuthMode] = useState('login');
   const [passwordFocused, setPasswordFocused] = useState(false);
-  const [authForm, setAuthForm] = useState({
-    email: '',
-    password: '',
-    name: '',
-    role: 'job_seeker',
-    companyName: '',
-    location: '',
-  });
+  const [authForm, setAuthForm] = useState(INITIAL_AUTH_FORM);
 
   const [jobs, setJobs] = useState([]);
   const [pagination, setPagination] = useState(null);
-  const [filters, setFilters] = useState({
-    search: '',
-    location: '',
-    minSalary: 0,
-    jobType: '',
-    status: '',
-  });
+  const [filters, setFilters] = useState(INITIAL_FILTERS);
+  const latestFiltersRef = useRef(INITIAL_FILTERS);
   const [applyingJobId, setApplyingJobId] = useState(null);
   const [applyForm, setApplyForm] = useState({ coverLetter: '', resumeUrl: '' });
 
   const [myApplications, setMyApplications] = useState([]);
   const [myJobs, setMyJobs] = useState([]);
-  const [newJob, setNewJob] = useState({
-    jobTitle: '',
-    description: '',
-    location: '',
-    jobType: 'full_time',
-    salaryMinK: 50,
-    salaryMaxK: 100,
-    requiredSkills: '',
-  });
+  const [newJob, setNewJob] = useState(INITIAL_JOB_FORM);
+  const [editingJobId, setEditingJobId] = useState(null);
+  const [editJobForm, setEditJobForm] = useState(INITIAL_JOB_FORM);
   const [selectedJobApplicants, setSelectedJobApplicants] = useState(null);
   const [applicants, setApplicants] = useState([]);
   const [statusDrafts, setStatusDrafts] = useState({});
@@ -64,6 +209,14 @@ export default function App() {
   const [profileForm, setProfileForm] = useState({});
   const jobsRequestIdRef = useRef(0);
   const filterDebounceRef = useRef(null);
+
+  function navigateTab(nextTab) {
+    setTab(nextTab);
+    const targetHash = `#${nextTab}`;
+    if (window.location.hash !== targetHash) {
+      window.location.hash = targetHash;
+    }
+  }
 
   function clearMessages() {
     setError('');
@@ -113,16 +266,24 @@ export default function App() {
     }
   }
 
+  function updateFilters(nextFilters) {
+    latestFiltersRef.current = nextFilters;
+    setFilters(nextFilters);
+  }
+
   function scheduleFilterLoad(nextFilters, delayMs = 200) {
+    latestFiltersRef.current = nextFilters;
     if (filterDebounceRef.current) {
       clearTimeout(filterDebounceRef.current);
+      filterDebounceRef.current = null;
     }
     if (delayMs === 0) {
       loadJobs(nextFilters, 1);
       return;
     }
     filterDebounceRef.current = setTimeout(() => {
-      loadJobs(nextFilters, 1);
+      filterDebounceRef.current = null;
+      loadJobs(latestFiltersRef.current, 1);
     }, delayMs);
   }
 
@@ -147,16 +308,38 @@ export default function App() {
   useEffect(() => {
     loadSession();
     loadJobs();
+    function handleHashChange() {
+      setTab(getHashTab());
+    }
+    window.addEventListener('hashchange', handleHashChange);
+    return () => {
+      window.removeEventListener('hashchange', handleHashChange);
+      if (filterDebounceRef.current) {
+        clearTimeout(filterDebounceRef.current);
+      }
+    };
   }, []);
 
   useEffect(() => {
-    if (!user) return;
-    if (user.role === 'job_seeker') {
-      loadMyApplications();
-    } else if (tab === 'employer' && user.role === 'employer') {
-      loadMyJobs();
+    if (loading) return;
+    if (!user) {
+      if (tab === 'applications' || tab === 'employer' || tab === 'profile') {
+        navigateTab('jobs');
+      }
+      return;
     }
-  }, [tab, user]);
+    if (tab === 'auth') {
+      navigateTab(user.role === 'employer' ? 'employer' : 'jobs');
+      return;
+    }
+    if (user.role === 'job_seeker') {
+      if (tab === 'employer') navigateTab('jobs');
+      loadMyApplications();
+    } else if (user.role === 'employer') {
+      if (tab === 'applications') navigateTab('employer');
+      if (tab === 'employer') loadMyJobs();
+    }
+  }, [tab, user, loading]);
 
   async function handleAuthSubmit(e) {
     e.preventDefault();
@@ -177,7 +360,9 @@ export default function App() {
       setUser(res.data.user);
       setProfile(res.data.profile);
       setProfileForm(res.data.profile || {});
-      setTab(res.data.user.role === 'employer' ? 'employer' : 'jobs');
+      setAuthForm(INITIAL_AUTH_FORM);
+      setPasswordFocused(false);
+      navigateTab(res.data.user.role === 'employer' ? 'employer' : 'jobs');
       setNotice(`Welcome, ${res.data.user.name}!`);
     } catch (err) {
       setError(err.message);
@@ -193,8 +378,21 @@ export default function App() {
     setToken(null);
     setUser(null);
     setProfile(null);
+    setProfileForm({});
+    setAuthMode('login');
+    setAuthForm(INITIAL_AUTH_FORM);
+    setPasswordFocused(false);
+    setApplyingJobId(null);
+    setApplyForm({ coverLetter: '', resumeUrl: '' });
     setMyApplications([]);
-    setTab('jobs');
+    setMyJobs([]);
+    setEditingJobId(null);
+    setEditJobForm(INITIAL_JOB_FORM);
+    setSelectedJobApplicants(null);
+    setApplicants([]);
+    setStatusDrafts({});
+    setSavingStatusId(null);
+    navigateTab('jobs');
     clearMessages();
   }
 
@@ -223,32 +421,54 @@ export default function App() {
     }
   }
 
+  async function handleWithdrawApplication(applicationId) {
+    clearMessages();
+    try {
+      await api.withdrawApplication(applicationId);
+      setNotice('Application withdrawn.');
+      loadMyApplications();
+      loadJobs();
+    } catch (err) {
+      setError(err.message);
+    }
+  }
+
   async function handleCreateJob(e) {
     e.preventDefault();
     clearMessages();
     try {
-      const payload = {
-        jobTitle: newJob.jobTitle,
-        description: newJob.description,
-        location: newJob.location,
-        jobType: newJob.jobType,
-        salaryRange: `$${newJob.salaryMinK}k - $${newJob.salaryMaxK}k`,
-        requiredSkills: newJob.requiredSkills
-          .split(',')
-          .map((s) => s.trim())
-          .filter(Boolean),
-      };
-      await api.createJob(payload);
+      await api.createJob(buildJobPayload(newJob));
       setNotice('Job posted!');
-      setNewJob({
-        jobTitle: '',
-        description: '',
-        location: '',
-        jobType: 'full_time',
-        salaryMinK: 50,
-        salaryMaxK: 100,
-        requiredSkills: '',
-      });
+      setNewJob(INITIAL_JOB_FORM);
+      loadMyJobs();
+      loadJobs();
+    } catch (err) {
+      setError(err.message);
+    }
+  }
+
+  function handleEditJobStart(job) {
+    clearMessages();
+    const { salaryMinK, salaryMaxK } = parseSalaryRange(job.salaryRange);
+    setEditingJobId(job.jobId);
+    setEditJobForm({
+      jobTitle: job.jobTitle || '',
+      description: job.description || '',
+      location: job.location || '',
+      jobType: job.jobType || 'full_time',
+      salaryMinK,
+      salaryMaxK,
+      requiredSkills: Array.isArray(job.requiredSkills) ? job.requiredSkills.join(', ') : '',
+    });
+  }
+
+  async function handleEditJobSave(e, jobId) {
+    e.preventDefault();
+    clearMessages();
+    try {
+      await api.updateJob(jobId, buildJobPayload(editJobForm));
+      setNotice('Job updated.');
+      setEditingJobId(null);
       loadMyJobs();
       loadJobs();
     } catch (err) {
@@ -276,6 +496,9 @@ export default function App() {
         setSelectedJobApplicants(null);
         setApplicants([]);
       }
+      if (editingJobId === jobId) {
+        setEditingJobId(null);
+      }
       loadMyJobs();
       loadJobs();
     } catch (err) {
@@ -289,6 +512,9 @@ export default function App() {
       const res = await api.listJobApplicants(jobId);
       setSelectedJobApplicants(jobId);
       setApplicants(res.data);
+      setMyJobs((prev) =>
+        prev.map((j) => (j.jobId === jobId ? { ...j, applicationCount: res.data.length } : j))
+      );
       const drafts = {};
       for (const app of res.data) {
         drafts[app.applicationId] = app.applicationStatus;
@@ -347,6 +573,8 @@ export default function App() {
       setNotice('Resume uploaded.');
     } catch (err) {
       setError(err.message);
+    } finally {
+      e.target.value = '';
     }
   }
 
@@ -378,8 +606,8 @@ export default function App() {
             className={`secondary ${tab === 'jobs' ? 'active-tab' : ''}`}
             onClick={() => {
               clearMessages();
-              setTab('jobs');
-              loadJobs();
+              navigateTab('jobs');
+              loadJobs(latestFiltersRef.current);
             }}
           >
             Browse Jobs
@@ -389,7 +617,7 @@ export default function App() {
               className={`secondary ${tab === 'applications' ? 'active-tab' : ''}`}
               onClick={() => {
                 clearMessages();
-                setTab('applications');
+                navigateTab('applications');
               }}
             >
               My Applications
@@ -400,7 +628,8 @@ export default function App() {
               className={`secondary ${tab === 'employer' ? 'active-tab' : ''}`}
               onClick={() => {
                 clearMessages();
-                setTab('employer');
+                navigateTab('employer');
+                loadMyJobs();
               }}
             >
               Employer Dashboard
@@ -412,7 +641,7 @@ export default function App() {
                 className={`secondary ${tab === 'profile' ? 'active-tab' : ''}`}
                 onClick={() => {
                   clearMessages();
-                  setTab('profile');
+                  navigateTab('profile');
                 }}
               >
                 Profile
@@ -426,7 +655,7 @@ export default function App() {
               className={`secondary ${tab === 'auth' ? 'active-tab' : ''}`}
               onClick={() => {
                 clearMessages();
-                setTab('auth');
+                navigateTab('auth');
               }}
             >
               Sign In / Register
@@ -462,8 +691,9 @@ export default function App() {
               {authMode === 'register' && (
                 <>
                   <div className="field">
-                    <label>Role</label>
+                    <label htmlFor="auth-role">Role</label>
                     <select
+                      id="auth-role"
                       value={authForm.role}
                       onChange={(e) => setAuthForm({ ...authForm, role: e.target.value })}
                     >
@@ -472,8 +702,9 @@ export default function App() {
                     </select>
                   </div>
                   <div className="field">
-                    <label>Name</label>
+                    <label htmlFor="auth-name">Name</label>
                     <input
+                      id="auth-name"
                       required
                       value={authForm.name}
                       onChange={(e) => setAuthForm({ ...authForm, name: e.target.value })}
@@ -482,8 +713,9 @@ export default function App() {
                   {authForm.role === 'employer' && (
                     <>
                       <div className="field">
-                        <label>Company Name</label>
+                        <label htmlFor="auth-company">Company Name</label>
                         <input
+                          id="auth-company"
                           required
                           value={authForm.companyName}
                           onChange={(e) =>
@@ -492,8 +724,9 @@ export default function App() {
                         />
                       </div>
                       <div className="field">
-                        <label>Location</label>
+                        <label htmlFor="auth-location">Location</label>
                         <input
+                          id="auth-location"
                           value={authForm.location}
                           onChange={(e) =>
                             setAuthForm({ ...authForm, location: e.target.value })
@@ -506,8 +739,9 @@ export default function App() {
               )}
 
               <div className="field">
-                <label>Email</label>
+                <label htmlFor="auth-email">Email</label>
                 <input
+                  id="auth-email"
                   type="email"
                   required
                   value={authForm.email}
@@ -516,8 +750,9 @@ export default function App() {
               </div>
 
               <div className="field">
-                <label>Password</label>
+                <label htmlFor="auth-password">Password</label>
                 <input
+                  id="auth-password"
                   type="password"
                   required
                   value={authForm.password}
@@ -553,107 +788,118 @@ export default function App() {
         {tab === 'jobs' && (
           <section>
             <form
-              className="card row"
+              className="card filter-bar"
               onSubmit={(e) => {
                 e.preventDefault();
                 clearMessages();
-                scheduleFilterLoad(filters, 0);
+                scheduleFilterLoad(latestFiltersRef.current, 0);
               }}
             >
-              <input
-                style={{ flex: 2 }}
-                placeholder="Search title, skills, or company..."
-                value={filters.search}
-                onChange={(e) => {
-                  const next = { ...filters, search: e.target.value };
-                  setFilters(next);
-                  scheduleFilterLoad(next, 250);
-                }}
-              />
-              <input
-                style={{ flex: 1 }}
-                placeholder="Location"
-                value={filters.location}
-                onChange={(e) => {
-                  const next = { ...filters, location: e.target.value };
-                  setFilters(next);
-                  scheduleFilterLoad(next, 250);
-                }}
-              />
-              <div style={{ flex: 1, minWidth: 160 }}>
-                <label style={{ marginBottom: 2 }}>
+              <div className="filter-search">
+                <label htmlFor="filter-search">Search</label>
+                <input
+                  id="filter-search"
+                  placeholder="Title, skills, or company..."
+                  value={filters.search}
+                  onChange={(e) => {
+                    const next = { ...latestFiltersRef.current, search: e.target.value };
+                    updateFilters(next);
+                    scheduleFilterLoad(next, 250);
+                  }}
+                />
+              </div>
+              <div className="filter-field">
+                <label htmlFor="filter-location">Location</label>
+                <input
+                  id="filter-location"
+                  placeholder="Location"
+                  value={filters.location}
+                  onChange={(e) => {
+                    const next = { ...latestFiltersRef.current, location: e.target.value };
+                    updateFilters(next);
+                    scheduleFilterLoad(next, 250);
+                  }}
+                />
+              </div>
+              <div className="filter-salary">
+                <label htmlFor="filter-salary" style={{ marginBottom: 2 }}>
                   Min Salary:{' '}
                   {Number(filters.minSalary) > 0
                     ? `$${Number(filters.minSalary) / 1000}k+`
                     : 'Any'}
                 </label>
                 <input
+                  id="filter-salary"
                   type="range"
                   min="0"
                   max="300000"
                   step="10000"
                   value={filters.minSalary}
                   onChange={(e) => {
-                    const next = { ...filters, minSalary: Number(e.target.value) };
-                    setFilters(next);
+                    const next = {
+                      ...latestFiltersRef.current,
+                      minSalary: Number(e.target.value),
+                    };
+                    updateFilters(next);
                     scheduleFilterLoad(next, 150);
                   }}
                 />
               </div>
-              <select
-                style={{ flex: 1 }}
-                value={filters.jobType}
-                onChange={(e) => {
-                  const next = { ...filters, jobType: e.target.value };
-                  setFilters(next);
-                  scheduleFilterLoad(next, 0);
-                }}
-              >
-                <option value="">All types</option>
-                {JOB_TYPES.map((t) => (
-                  <option key={t} value={t}>
-                    {t.replace('_', ' ')}
-                  </option>
-                ))}
-              </select>
-              <select
-                style={{ flex: 1 }}
-                value={filters.status}
-                onChange={(e) => {
-                  const next = { ...filters, status: e.target.value };
-                  setFilters(next);
-                  scheduleFilterLoad(next, 0);
-                }}
-              >
-                <option value="">All (Open & Closed)</option>
-                <option value="open">Open</option>
-                <option value="closed">Closed</option>
-              </select>
-              <button type="submit">Search</button>
-              {(filters.search ||
-                filters.location ||
-                Number(filters.minSalary) > 0 ||
-                filters.jobType ||
-                filters.status) && (
-                <button
-                  type="button"
-                  className="secondary"
-                  onClick={() => {
-                    const reset = {
-                      search: '',
-                      location: '',
-                      minSalary: 0,
-                      jobType: '',
-                      status: '',
-                    };
-                    setFilters(reset);
-                    clearMessages();
-                    scheduleFilterLoad(reset, 0);
+              <div className="filter-field">
+                <label htmlFor="filter-job-type">Job Type</label>
+                <select
+                  id="filter-job-type"
+                  value={filters.jobType}
+                  onChange={(e) => {
+                    const next = { ...latestFiltersRef.current, jobType: e.target.value };
+                    updateFilters(next);
+                    scheduleFilterLoad(next, 0);
                   }}
                 >
-                  Clear
-                </button>
-              )}
+                  <option value="">All types</option>
+                  {JOB_TYPES.map((t) => (
+                    <option key={t} value={t}>
+                      {t.replace('_', ' ')}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="filter-status">
+                <label htmlFor="filter-status">Status</label>
+                <select
+                  id="filter-status"
+                  value={filters.status}
+                  onChange={(e) => {
+                    const next = { ...latestFiltersRef.current, status: e.target.value };
+                    updateFilters(next);
+                    scheduleFilterLoad(next, 0);
+                  }}
+                >
+                  <option value="">All (Open & Closed)</option>
+                  <option value="open">Open</option>
+                  <option value="closed">Closed</option>
+                </select>
+              </div>
+              <div className="filter-actions">
+                <button type="submit">Search</button>
+                {(filters.search ||
+                  filters.location ||
+                  Number(filters.minSalary) > 0 ||
+                  filters.jobType ||
+                  filters.status) && (
+                  <button
+                    type="button"
+                    className="secondary"
+                    onClick={() => {
+                      updateFilters(INITIAL_FILTERS);
+                      clearMessages();
+                      scheduleFilterLoad(INITIAL_FILTERS, 0);
+                    }}
+                  >
+                    Clear
+                  </button>
+                )}
+              </div>
             </form>
 
             {jobs.length === 0 ? (
@@ -707,8 +953,9 @@ export default function App() {
                         style={{ marginTop: 12, borderTop: '1px solid var(--border)', paddingTop: 12 }}
                       >
                         <div className="field">
-                          <label>Cover Letter *</label>
+                          <label htmlFor={`apply-cover-${job.jobId}`}>Cover Letter *</label>
                           <textarea
+                            id={`apply-cover-${job.jobId}`}
                             required
                             placeholder="Briefly explain why you are a good fit for this role..."
                             value={applyForm.coverLetter}
@@ -718,8 +965,9 @@ export default function App() {
                           />
                         </div>
                         <div className="field">
-                          <label>Resume URL *</label>
+                          <label htmlFor={`apply-resume-${job.jobId}`}>Resume URL *</label>
                           <input
+                            id={`apply-resume-${job.jobId}`}
                             required
                             placeholder="https://... (or upload a resume in Profile)"
                             value={applyForm.resumeUrl}
@@ -757,7 +1005,7 @@ export default function App() {
                     );
                   })()}
                   {!user && (
-                    <button className="secondary" onClick={() => setTab('auth')}>
+                    <button className="secondary" onClick={() => navigateTab('auth')}>
                       Sign in as Job Seeker to apply
                     </button>
                   )}
@@ -802,13 +1050,39 @@ export default function App() {
                       <h3 style={{ margin: '0 0 4px' }}>{app.job?.jobTitle}</h3>
                       <div className="muted">
                         {app.job?.companyName} · {app.job?.location}
+                        {app.job?.jobType ? ` · ${app.job.jobType.replace('_', ' ')}` : ''}
+                        {app.appliedAt ? ` · Applied ${formatDate(app.appliedAt)}` : ''}
                       </div>
                     </div>
-                    <span className={`badge ${app.applicationStatus}`}>
-                      {app.applicationStatus.replace('_', ' ')}
-                    </span>
+                    <div className="row" style={{ gap: 6 }}>
+                      {app.job?.status && (
+                        <span className={`badge ${app.job.status}`}>Job: {app.job.status}</span>
+                      )}
+                      <span className={`badge ${app.applicationStatus}`}>
+                        {app.applicationStatus.replace('_', ' ')}
+                      </span>
+                    </div>
                   </div>
                   {app.coverLetter && <p style={{ marginTop: 8 }}>{app.coverLetter}</p>}
+                  <div className="row" style={{ marginTop: 10 }}>
+                    {app.resumeUrl && (
+                      <a
+                        className="muted"
+                        href={app.resumeUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                      >
+                        Submitted Resume
+                      </a>
+                    )}
+                    <button
+                      type="button"
+                      className="danger"
+                      onClick={() => handleWithdrawApplication(app.applicationId)}
+                    >
+                      Withdraw
+                    </button>
+                  </div>
                 </div>
               ))
             )}
@@ -820,92 +1094,7 @@ export default function App() {
             <div className="card">
               <h3 style={{ marginTop: 0 }}>Post a New Job</h3>
               <form onSubmit={handleCreateJob}>
-                <div className="grid-2">
-                  <div className="field">
-                    <label>Job Title</label>
-                    <input
-                      required
-                      value={newJob.jobTitle}
-                      onChange={(e) => setNewJob({ ...newJob, jobTitle: e.target.value })}
-                    />
-                  </div>
-                  <div className="field">
-                    <label>Location</label>
-                    <input
-                      required
-                      value={newJob.location}
-                      onChange={(e) => setNewJob({ ...newJob, location: e.target.value })}
-                    />
-                  </div>
-                  <div className="field">
-                    <label>Job Type</label>
-                    <select
-                      value={newJob.jobType}
-                      onChange={(e) => setNewJob({ ...newJob, jobType: e.target.value })}
-                    >
-                      {JOB_TYPES.map((t) => (
-                        <option key={t} value={t}>
-                          {t.replace('_', ' ')}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                  <div className="field">
-                    <label>
-                      Salary Range: ${newJob.salaryMinK}k – ${newJob.salaryMaxK}k
-                    </label>
-                    <div className="row">
-                      <input
-                        type="range"
-                        min="20"
-                        max="300"
-                        step="5"
-                        value={newJob.salaryMinK}
-                        onChange={(e) => {
-                          const val = Number(e.target.value);
-                          setNewJob({
-                            ...newJob,
-                            salaryMinK: val,
-                            salaryMaxK: Math.max(val, newJob.salaryMaxK),
-                          });
-                        }}
-                      />
-                      <input
-                        type="range"
-                        min="20"
-                        max="300"
-                        step="5"
-                        value={newJob.salaryMaxK}
-                        onChange={(e) => {
-                          const val = Number(e.target.value);
-                          setNewJob({
-                            ...newJob,
-                            salaryMaxK: val,
-                            salaryMinK: Math.min(val, newJob.salaryMinK),
-                          });
-                        }}
-                      />
-                    </div>
-                  </div>
-                </div>
-                <div className="field">
-                  <label>Required Skills (comma-separated)</label>
-                  <input
-                    placeholder="Node.js, React, SQL"
-                    value={newJob.requiredSkills}
-                    onChange={(e) =>
-                      setNewJob({ ...newJob, requiredSkills: e.target.value })
-                    }
-                  />
-                </div>
-                <div className="field">
-                  <label>Description</label>
-                  <textarea
-                    required
-                    value={newJob.description}
-                    onChange={(e) => setNewJob({ ...newJob, description: e.target.value })}
-                  />
-                </div>
+                <JobFormFields idPrefix="new-job" form={newJob} onChange={setNewJob} />
                 <button type="submit">Publish Job</button>
               </form>
             </div>
@@ -920,7 +1109,9 @@ export default function App() {
                     <div>
                       <h4 style={{ margin: '0 0 4px' }}>{job.jobTitle}</h4>
                       <div className="muted">
-                        {job.location} · Applicants: {job.applicationCount ?? 0}
+                        {job.location} · {job.jobType.replace('_', ' ')}
+                        {job.salaryRange ? ` · ${job.salaryRange}` : ''} · Applicants:{' '}
+                        {job.applicationCount ?? 0}
                       </div>
                     </div>
                     <span className={`badge ${job.status}`}>{job.status}</span>
@@ -932,6 +1123,16 @@ export default function App() {
                     >
                       View Applicants
                     </button>
+                    <button
+                      className="secondary"
+                      onClick={() =>
+                        editingJobId === job.jobId
+                          ? setEditingJobId(null)
+                          : handleEditJobStart(job)
+                      }
+                    >
+                      {editingJobId === job.jobId ? 'Cancel Edit' : 'Edit'}
+                    </button>
                     <button className="secondary" onClick={() => handleToggleJobStatus(job)}>
                       {job.status === 'open' ? 'Close Job' : 'Reopen Job'}
                     </button>
@@ -939,6 +1140,33 @@ export default function App() {
                       Delete
                     </button>
                   </div>
+
+                  {editingJobId === job.jobId && (
+                    <form
+                      onSubmit={(e) => handleEditJobSave(e, job.jobId)}
+                      style={{
+                        marginTop: 14,
+                        borderTop: '1px solid var(--border)',
+                        paddingTop: 12,
+                      }}
+                    >
+                      <JobFormFields
+                        idPrefix={`edit-job-${job.jobId}`}
+                        form={editJobForm}
+                        onChange={setEditJobForm}
+                      />
+                      <div className="row">
+                        <button type="submit">Save Changes</button>
+                        <button
+                          type="button"
+                          className="secondary"
+                          onClick={() => setEditingJobId(null)}
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    </form>
+                  )}
 
                   {selectedJobApplicants === job.jobId && (
                     <div
@@ -958,12 +1186,32 @@ export default function App() {
                               <div>
                                 <strong>{app.applicant?.name}</strong>{' '}
                                 <span className="muted">({app.applicant?.email})</span>
+                                {app.appliedAt && (
+                                  <span className="muted"> · Applied {formatDate(app.appliedAt)}</span>
+                                )}
+                                {app.applicant?.education && (
+                                  <div className="muted">
+                                    Education: {app.applicant.education}
+                                  </div>
+                                )}
                                 {app.applicant?.experience && (
-                                  <div className="muted">{app.applicant.experience}</div>
+                                  <div className="muted">
+                                    Experience: {app.applicant.experience}
+                                  </div>
+                                )}
+                                {app.applicant?.skills?.length > 0 && (
+                                  <div className="row" style={{ marginTop: 6 }}>
+                                    {app.applicant.skills.map((skill) => (
+                                      <span className="badge" key={skill}>
+                                        {skill}
+                                      </span>
+                                    ))}
+                                  </div>
                                 )}
                               </div>
                               <div className="row" style={{ gap: 8 }}>
                                 <select
+                                  aria-label={`Application status for ${app.applicant?.name || 'applicant'}`}
                                   style={{ width: 'auto' }}
                                   value={statusDrafts[app.applicationId] ?? app.applicationStatus}
                                   onChange={(e) =>
@@ -1029,12 +1277,16 @@ export default function App() {
         {tab === 'profile' && user && profile && (
           <section className="card">
             <h2 style={{ marginTop: 0 }}>Profile ({user.role.replace('_', ' ')})</h2>
+            <p className="muted" style={{ marginTop: -4, marginBottom: 14 }}>
+              Account: <strong>{user.name}</strong> ({user.email})
+            </p>
             <form onSubmit={handleProfileSave}>
               {user.role === 'employer' ? (
                 <>
                   <div className="field">
-                    <label>Company Name</label>
+                    <label htmlFor="emp-company">Company Name</label>
                     <input
+                      id="emp-company"
                       value={profileForm.companyName || ''}
                       onChange={(e) =>
                         setProfileForm({ ...profileForm, companyName: e.target.value })
@@ -1042,8 +1294,9 @@ export default function App() {
                     />
                   </div>
                   <div className="field">
-                    <label>Website</label>
+                    <label htmlFor="emp-website">Website</label>
                     <input
+                      id="emp-website"
                       value={profileForm.website || ''}
                       onChange={(e) =>
                         setProfileForm({ ...profileForm, website: e.target.value })
@@ -1051,8 +1304,9 @@ export default function App() {
                     />
                   </div>
                   <div className="field">
-                    <label>Company Description</label>
+                    <label htmlFor="emp-desc">Company Description</label>
                     <textarea
+                      id="emp-desc"
                       value={profileForm.companyDescription || ''}
                       onChange={(e) =>
                         setProfileForm({
@@ -1063,8 +1317,9 @@ export default function App() {
                     />
                   </div>
                   <div className="field">
-                    <label>Location</label>
+                    <label htmlFor="emp-location">Location</label>
                     <input
+                      id="emp-location"
                       value={profileForm.location || ''}
                       onChange={(e) =>
                         setProfileForm({ ...profileForm, location: e.target.value })
@@ -1075,8 +1330,9 @@ export default function App() {
               ) : (
                 <>
                   <div className="field">
-                    <label>Skills (comma-separated)</label>
+                    <label htmlFor="seeker-skills">Skills (comma-separated)</label>
                     <input
+                      id="seeker-skills"
                       value={
                         Array.isArray(profileForm.skills)
                           ? profileForm.skills.join(', ')
@@ -1088,8 +1344,9 @@ export default function App() {
                     />
                   </div>
                   <div className="field">
-                    <label>Education</label>
+                    <label htmlFor="seeker-education">Education</label>
                     <input
+                      id="seeker-education"
                       value={profileForm.education || ''}
                       onChange={(e) =>
                         setProfileForm({ ...profileForm, education: e.target.value })
@@ -1097,8 +1354,9 @@ export default function App() {
                     />
                   </div>
                   <div className="field">
-                    <label>Experience</label>
+                    <label htmlFor="seeker-experience">Experience</label>
                     <textarea
+                      id="seeker-experience"
                       value={profileForm.experience || ''}
                       onChange={(e) =>
                         setProfileForm({ ...profileForm, experience: e.target.value })
@@ -1106,8 +1364,9 @@ export default function App() {
                     />
                   </div>
                   <div className="field">
-                    <label>Resume URL</label>
+                    <label htmlFor="seeker-resume-url">Resume URL</label>
                     <input
+                      id="seeker-resume-url"
                       value={profileForm.resumeUrl || ''}
                       onChange={(e) =>
                         setProfileForm({ ...profileForm, resumeUrl: e.target.value })
@@ -1115,9 +1374,12 @@ export default function App() {
                     />
                   </div>
                   <div className="field">
-                    <label>Upload Resume (PDF, DOC, DOCX — max 5MB)</label>
+                    <label htmlFor="seeker-resume-file">
+                      Upload Resume (PDF, DOC, DOCX — max 5MB)
+                    </label>
                     <div className="row">
                       <input
+                        id="seeker-resume-file"
                         type="file"
                         accept=".pdf,.doc,.docx"
                         onChange={handleResumeFileChange}

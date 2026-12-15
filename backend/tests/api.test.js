@@ -619,6 +619,25 @@ describe('OneHash Database Schema & REST API', () => {
     });
     const activeSeekerToken = seekerLogin.body.data.token;
 
+    // Job Seeker can withdraw their own application, and cannot withdraw another user's
+    const tempWithdrawApp = await request(app)
+      .post(`/api/v1/applications/jobs/${tempJobId}`)
+      .set('Authorization', `Bearer ${activeSeekerToken}`)
+      .send({ coverLetter: 'Testing withdraw' });
+    assert.equal(tempWithdrawApp.status, 201);
+    const withdrawAppId = tempWithdrawApp.body.data.applicationId;
+
+    const empWithdrawBlocked = await request(app)
+      .delete(`/api/v1/applications/${withdrawAppId}`)
+      .set('Authorization', `Bearer ${employerToken}`);
+    assert.equal(empWithdrawBlocked.status, 403);
+
+    const withdrawRes = await request(app)
+      .delete(`/api/v1/applications/${withdrawAppId}`)
+      .set('Authorization', `Bearer ${activeSeekerToken}`);
+    assert.equal(withdrawRes.status, 200);
+
+    // Re-apply cleanly to test cascade delete on job removal
     const appRes = await request(app)
       .post(`/api/v1/applications/jobs/${tempJobId}`)
       .set('Authorization', `Bearer ${activeSeekerToken}`)

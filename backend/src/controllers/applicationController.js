@@ -70,6 +70,14 @@ const applicationController = {
       data: application,
     });
   }),
+
+  withdraw: asyncHandler(async (req, res) => {
+    applicationService.withdrawApplication(Number(req.params.id), req.user.id);
+    res.status(200).json({
+      success: true,
+      data: { message: 'Application withdrawn' },
+    });
+  }),
 };
 
 module.exports = applicationController;

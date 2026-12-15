@@ -178,6 +178,12 @@ const ApplicationModel = {
     `).run(applicationStatus, applicationId);
     return this.findById(applicationId);
   },
+
+  delete(applicationId) {
+    const db = getDb();
+    const result = db.prepare('DELETE FROM applications WHERE application_id = ?').run(applicationId);
+    return result.changes > 0;
+  },
 };
 
 module.exports = ApplicationModel;

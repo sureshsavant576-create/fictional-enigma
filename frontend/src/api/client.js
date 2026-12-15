@@ -92,6 +92,7 @@ export const api = {
       method: 'PATCH',
       body: JSON.stringify({ applicationStatus }),
     }),
+  withdrawApplication: (id) => request(`/applications/${id}`, { method: 'DELETE' }),
   downloadCandidateResume: async (applicationId) => {
     const token = getToken();
     const res = await fetch(
