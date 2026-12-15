@@ -180,8 +180,8 @@ button.secondary.active-tab:focus {
 }
 
 .filter-status {
-  flex: 1 1 185px;
-  min-width: 185px;
+  flex: 1 1 125px;
+  min-width: 125px;
 }
 
 .filter-actions {
@@ -277,4 +277,31 @@ button.secondary.active-tab:focus {
 .pw-rule.met {
   color: var(--success);
   font-weight: 500;
+}
+
+.password-wrap {
+  position: relative;
+}
+
+.password-wrap input {
+  padding-right: 40px;
+}
+
+.password-toggle {
+  position: absolute;
+  right: 6px;
+  top: 50%;
+  transform: translateY(-50%);
+  background: transparent;
+  color: var(--muted);
+  border: none;
+  padding: 4px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.password-toggle:hover {
+  background: transparent;
+  color: var(--text);
 }
