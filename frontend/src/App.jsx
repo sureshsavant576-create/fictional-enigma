@@ -36,7 +36,13 @@ export default function App() {
 
   const [jobs, setJobs] = useState([]);
   const [pagination, setPagination] = useState(null);
-  const [filters, setFilters] = useState({ search: '', location: '', minSalary: 0, jobType: '' });
+  const [filters, setFilters] = useState({
+    search: '',
+    location: '',
+    minSalary: 0,
+    jobType: '',
+    status: '',
+  });
   const [applyingJobId, setApplyingJobId] = useState(null);
   const [applyForm, setApplyForm] = useState({ coverLetter: '', resumeUrl: '' });
 
@@ -90,7 +96,7 @@ export default function App() {
         search: activeFilters.search.trim(),
         location: activeFilters.location.trim(),
         jobType: activeFilters.jobType,
-        status: 'open',
+        status: activeFilters.status,
         page,
         limit: 10,
       };
@@ -610,16 +616,36 @@ export default function App() {
                   </option>
                 ))}
               </select>
+              <select
+                style={{ flex: 1 }}
+                value={filters.status}
+                onChange={(e) => {
+                  const next = { ...filters, status: e.target.value };
+                  setFilters(next);
+                  scheduleFilterLoad(next, 0);
+                }}
+              >
+                <option value="">All (Open & Closed)</option>
+                <option value="open">Open</option>
+                <option value="closed">Closed</option>
+              </select>
               <button type="submit">Search</button>
               {(filters.search ||
                 filters.location ||
                 Number(filters.minSalary) > 0 ||
-                filters.jobType) && (
+                filters.jobType ||
+                filters.status) && (
                 <button
                   type="button"
                   className="secondary"
                   onClick={() => {
-                    const reset = { search: '', location: '', minSalary: 0, jobType: '' };
+                    const reset = {
+                      search: '',
+                      location: '',
+                      minSalary: 0,
+                      jobType: '',
+                      status: '',
+                    };
                     setFilters(reset);
                     clearMessages();
                     scheduleFilterLoad(reset, 0);
@@ -631,7 +657,7 @@ export default function App() {
             </form>
 
             {jobs.length === 0 ? (
-              <div className="card muted">No open jobs found.</div>
+              <div className="card muted">No matching jobs found.</div>
             ) : (
               jobs.map((job) => (
                 <div className="card" key={job.jobId}>
@@ -668,6 +694,11 @@ export default function App() {
                         <span className={`badge ${existingApp.applicationStatus}`}>
                           Applied ({existingApp.applicationStatus.replace('_', ' ')})
                         </span>
+                      );
+                    }
+                    if (job.status !== 'open') {
+                      return (
+                        <span className="badge closed">Closed (Not accepting applications)</span>
                       );
                     }
                     return applyingJobId === job.jobId ? (
